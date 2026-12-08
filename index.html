@@ -1,0 +1,1080 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="Fit a sketch into a Blockbench-style cube UV atlas and download a PNG. Processing stays in the browser. Grok Imagine is not connected.">
+  <title>Grok Sketch-to-UV</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23f4efe4'/%3E%3Crect x='4' y='0' width='4' height='4' fill='%230d6b4c'/%3E%3Crect x='8' y='0' width='4' height='4' fill='%230d6b4c'/%3E%3Crect y='4' width='4' height='4' fill='%230d6b4c'/%3E%3Crect x='4' y='4' width='4' height='4' fill='%230d6b4c'/%3E%3Crect x='8' y='4' width='4' height='4' fill='%230d6b4c'/%3E%3Crect x='12' y='4' width='4' height='4' fill='%230d6b4c'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      --bg: #e6e0d4;
+      --ink: #1b1914;
+      --muted: #5e584e;
+      --panel: #f7f4ec;
+      --panel-2: #fffdf8;
+      --line: #1b1914;
+      --soft: #cfc6b6;
+      --accent: #0d6b4c;
+      --accent-ink: #f3fff8;
+      --warn: #f0d56a;
+      --warn-ink: #241c0a;
+      --danger: #7d2424;
+      color-scheme: light;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { background: var(--bg); }
+
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--bg);
+      font: 16px/1.45 "Segoe UI", "Avenir Next", "Helvetica Neue", sans-serif;
+    }
+
+    .banner {
+      background: var(--warn);
+      color: var(--warn-ink);
+      border-bottom: 2px solid var(--line);
+    }
+
+    .banner-inner,
+    .wrap {
+      width: min(1080px, 100%);
+      margin-inline: auto;
+      padding-inline: 16px;
+    }
+
+    .banner-inner { padding-block: 12px 14px; }
+
+    .banner-kicker {
+      margin: 0;
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+    }
+
+    .banner p { margin: 4px 0 0; }
+
+    .wrap { padding-bottom: 56px; }
+
+    header {
+      display: flex;
+      gap: 14px;
+      align-items: flex-start;
+      padding-top: 22px;
+    }
+
+    header > div:last-child { min-width: 0; }
+
+    .mark {
+      width: 52px;
+      height: 52px;
+      flex: none;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 2px;
+      padding: 4px;
+      border: 1px solid var(--line);
+      background: var(--panel);
+    }
+
+    .mark i {
+      display: block;
+      background: #ddd6c8;
+    }
+
+    .mark i.on { background: var(--accent); }
+
+    .kicker {
+      margin: 0;
+      color: var(--accent);
+      font-size: 0.75rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 2px 0 6px;
+      font-family: "Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif;
+      font-size: clamp(1.7rem, 4vw, 2.3rem);
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      line-height: 1.05;
+    }
+
+    h2 {
+      margin: 0 0 8px;
+      font-size: 1rem;
+    }
+
+    .lede {
+      margin: 0;
+      max-width: 64ch;
+      color: var(--muted);
+    }
+
+    .drop {
+      position: relative;
+      display: grid;
+      place-items: center;
+      min-height: 148px;
+      margin-top: 18px;
+      padding: 18px;
+      text-align: center;
+      border: 1.5px dashed #6f685c;
+      background: var(--panel);
+      cursor: pointer;
+    }
+
+    .drop:focus-within,
+    .drop.is-hot {
+      border-color: var(--accent);
+      background: #e7f3ec;
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .drop strong { display: block; font-size: 1.05rem; }
+
+    .drop span { color: var(--muted); }
+
+    .drop input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .error {
+      margin: 10px 0 0;
+      color: var(--danger);
+      font-weight: 700;
+    }
+
+    .error:empty { display: none; }
+
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    fieldset {
+      min-width: 0;
+      min-inline-size: 0;
+      margin: 0;
+      padding: 10px 12px 12px;
+      border: 1px solid var(--line);
+      background: var(--panel);
+    }
+
+    legend {
+      padding: 0 4px;
+      font-size: 0.75rem;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
+    .seg {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .seg label {
+      position: relative;
+      display: inline-flex;
+      flex: 1 1 auto;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 6px 8px;
+      text-align: center;
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .seg input {
+      position: absolute;
+      inset: 0;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .seg label:has(input:checked) {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-color: var(--accent);
+    }
+
+    .seg label:has(input:focus-visible) {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .check {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      min-height: 44px;
+    }
+
+    .check input {
+      width: 1.15rem;
+      height: 1.15rem;
+      accent-color: var(--accent);
+    }
+
+    .range {
+      display: grid;
+      gap: 4px;
+      margin-top: 6px;
+    }
+
+    .range input { width: 100%; min-height: 44px; }
+
+    .fill-row {
+      display: grid;
+      gap: 4px;
+      margin-top: 8px;
+    }
+
+    select {
+      width: 100%;
+      min-height: 44px;
+      padding: 0 8px;
+      font: inherit;
+      color: inherit;
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+    }
+
+    .status {
+      margin: 16px 0 8px;
+      font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+      font-size: 0.82rem;
+      overflow-wrap: anywhere;
+    }
+
+    .previews {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      align-items: start;
+    }
+
+    .card {
+      min-width: 0;
+      padding: 12px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+    }
+
+    .frame {
+      display: grid;
+      place-items: center;
+      min-width: 0;
+      min-height: 180px;
+      overflow: hidden;
+      background: #efeae0;
+    }
+
+    #original {
+      display: block;
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      height: auto;
+      max-height: 520px;
+      object-fit: contain;
+    }
+
+    #original[hidden],
+    #original-empty[hidden] { display: none !important; }
+
+    .meta {
+      margin: 8px 0 0;
+      color: var(--muted);
+      font-size: 0.85rem;
+      overflow-wrap: anywhere;
+    }
+
+    .checker {
+      background-color: #f3efe4;
+      background-image:
+        linear-gradient(45deg, #d7d0c3 25%, transparent 25%),
+        linear-gradient(-45deg, #d7d0c3 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #d7d0c3 75%),
+        linear-gradient(-45deg, transparent 75%, #d7d0c3 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    }
+
+    .stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1;
+    }
+
+    .stage canvas,
+    .stage svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    canvas {
+      image-rendering: crisp-edges;
+      image-rendering: pixelated;
+    }
+
+    .stage svg { pointer-events: none; }
+
+    .swatches {
+      list-style: none;
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 8px;
+      margin: 8px 0 0;
+      padding: 0;
+    }
+
+    .swatches li { min-width: 0; }
+
+    .swatches canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 1;
+      border: 1px solid var(--line);
+    }
+
+    .swatches span {
+      display: block;
+      margin-top: 4px;
+      font-size: 0.78rem;
+      font-weight: 800;
+    }
+
+    .swatches small {
+      display: block;
+      font-weight: 550;
+      color: var(--muted);
+    }
+
+    .actions { margin-top: 14px; }
+
+    .action-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    button {
+      min-height: 44px;
+      padding: 0 16px;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      cursor: not-allowed;
+      opacity: 0.45;
+    }
+
+    #download {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border: 1px solid var(--accent);
+    }
+
+    #clear,
+    .stub button {
+      background: var(--panel-2);
+      color: var(--ink);
+      border: 1px solid var(--line);
+    }
+
+    .fine {
+      margin: 8px 0 0;
+      max-width: 75ch;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    details {
+      margin-top: 14px;
+      padding: 10px 12px 12px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+    }
+
+    summary {
+      display: flex;
+      align-items: center;
+      min-height: 44px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    details p,
+    .stub p { max-width: 75ch; }
+
+    .stub {
+      margin-top: 14px;
+      padding: 12px;
+      background: #efeae0;
+      border: 1px dashed #6f685c;
+    }
+
+    .stub h2 { font-size: 1.05rem; }
+
+    .stub-kicker {
+      margin: 0 0 4px;
+      font-size: 0.75rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .stub-fields {
+      display: grid;
+      gap: 8px;
+      max-width: 420px;
+    }
+
+    .stub input {
+      width: 100%;
+      min-height: 44px;
+      padding: 0 10px;
+      font: inherit;
+      border: 1px solid var(--soft);
+      background: #f7f4ec;
+    }
+
+    footer {
+      margin-top: 22px;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    @media (max-width: 720px) {
+      .previews { grid-template-columns: minmax(0, 1fr); }
+      .swatches { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <div class="banner">
+    <div class="banner-inner">
+      <p class="banner-kicker" id="honesty">Local only — Grok Imagine is not connected</p>
+      <p>This MVP does not call Grok Imagine or any other model. Your sketch is scaled, fitted, and exported in this browser. The PNG is your image under these UV constraints, not a Grok-generated texture.</p>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <header>
+      <div class="mark" aria-hidden="true">
+        <i></i><i class="on"></i><i class="on"></i><i></i>
+        <i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i>
+        <i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i>
+      </div>
+      <div>
+        <p class="kicker">Local UV fitter</p>
+        <h1>Grok Sketch-to-UV</h1>
+        <p class="lede">Fit a sketch or reference into a fixed Minecraft / Blockbench cube atlas and download a PNG. Meant as a follow-on after a model exists — this page only constrains the texture.</p>
+      </div>
+    </header>
+
+    <main>
+      <label class="drop" id="drop">
+        <input id="file" type="file" accept="image/*">
+        <span>
+          <strong>Drop a sketch, or click to choose</strong>
+          <span>PNG, JPEG, WebP, or GIF. Pasted images work too. Nothing is uploaded.</span>
+        </span>
+      </label>
+      <p class="error" id="error" role="alert"></p>
+
+      <div class="controls" id="controls">
+        <fieldset>
+          <legend>Atlas size</legend>
+          <div class="seg">
+            <label><input type="radio" name="size" value="32">32×32</label>
+            <label><input type="radio" name="size" value="64" checked>64×64</label>
+            <label><input type="radio" name="size" value="128">128×128</label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Fit</legend>
+          <div class="seg">
+            <label><input type="radio" name="fit" value="cover" checked>Crop to fill</label>
+            <label><input type="radio" name="fit" value="contain">Fit inside</label>
+            <label><input type="radio" name="fit" value="stretch">Stretch</label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Placement</legend>
+          <div class="seg">
+            <label><input type="radio" name="layout" value="whole" checked>Whole atlas</label>
+            <label><input type="radio" name="layout" value="faces">Each cube face</label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Scaling</legend>
+          <div class="seg">
+            <label><input type="radio" name="pixel" value="smooth" checked>Smooth</label>
+            <label><input type="radio" name="pixel" value="nearest">Nearest</label>
+            <label><input type="radio" name="pixel" value="2">2px</label>
+            <label><input type="radio" name="pixel" value="4">4px</label>
+            <label><input type="radio" name="pixel" value="8">8px</label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Background</legend>
+          <label class="check">
+            <input id="knockout" type="checkbox">
+            <span>Knock out light paper</span>
+          </label>
+          <label class="range">
+            <span>Lightness cutoff <strong id="threshold-out">32</strong></span>
+            <input id="threshold" type="range" min="8" max="96" value="32" disabled>
+          </label>
+          <label class="fill-row">
+            Empty areas
+            <select id="fill">
+              <option value="transparent" selected>Transparent</option>
+              <option value="white">White matte</option>
+            </select>
+          </label>
+        </fieldset>
+      </div>
+
+      <p class="status" id="status" aria-live="polite"></p>
+
+      <section class="previews" aria-label="Sketch and atlas">
+        <article class="card">
+          <h2>Sketch</h2>
+          <div class="frame checker" id="original-frame">
+            <img id="original" alt="" hidden>
+            <p id="original-empty">No sketch yet</p>
+          </div>
+          <p class="meta" id="original-meta">Waiting for a sketch</p>
+        </article>
+
+        <article class="card">
+          <h2>UV atlas preview</h2>
+          <div class="stage checker" id="stage">
+            <canvas id="atlas" width="64" height="64" aria-label="UV atlas preview"></canvas>
+            <svg id="grid" viewBox="0 0 64 64" preserveAspectRatio="none" aria-hidden="true"></svg>
+          </div>
+          <p class="meta" id="atlas-caption"></p>
+        </article>
+      </section>
+
+      <section class="card" style="margin-top: 12px" aria-labelledby="swatch-title">
+        <h2 id="swatch-title">Face swatches</h2>
+        <p class="fine" style="margin-top: 0">Crops of the six box-UV cells. These are views of the atlas, not separate downloads.</p>
+        <ul class="swatches">
+          <li><canvas class="checker" id="swatch-up" width="16" height="16"></canvas><span>Up <small>+Y</small></span></li>
+          <li><canvas class="checker" id="swatch-down" width="16" height="16"></canvas><span>Down <small>−Y</small></span></li>
+          <li><canvas class="checker" id="swatch-east" width="16" height="16"></canvas><span>East <small>+X</small></span></li>
+          <li><canvas class="checker" id="swatch-north" width="16" height="16"></canvas><span>North <small>−Z</small></span></li>
+          <li><canvas class="checker" id="swatch-west" width="16" height="16"></canvas><span>West <small>−X</small></span></li>
+          <li><canvas class="checker" id="swatch-south" width="16" height="16"></canvas><span>South <small>+Z</small></span></li>
+        </ul>
+      </section>
+
+      <section class="actions" aria-labelledby="export-title">
+        <h2 id="export-title">Export</h2>
+        <div class="action-row">
+          <button type="button" id="download" disabled>Download atlas PNG</button>
+          <button type="button" id="clear" disabled>Clear sketch</button>
+        </div>
+        <p class="fine" id="export-note"></p>
+      </section>
+
+      <details>
+        <summary>Using this PNG on a Blockbench cube</summary>
+        <p>This is Blockbench box UV for an equal cube, UV offset 0, 0, mirror UV off. It is not a paper cross net. The second row reads east, north, west, south — east is the left cell. The lower half of the square is padding that this cube does not read.</p>
+        <p>Set the project texture to the same size as the atlas. Import the PNG as that texture. This page does not write a <code>.bbmodel</code>. Add a cube with Box UV on and set its width, height, and depth to the face size: 8 on a 32 atlas, 16 on 64, 32 on 128.</p>
+        <p>East, north, west, and south are stored upright. Blockbench samples the up cell rotated 180° and the down cell mirrored left-right. Flip those two faces in Blockbench if the model should match the sketch. The preview grid, labels, dim padding, and checkerboard are not part of the file.</p>
+      </details>
+
+      <section class="stub" id="future-stub" aria-labelledby="stub-title">
+        <p class="stub-kicker">Stub</p>
+        <h2 id="stub-title">Grok Imagine texture variants — not connected</h2>
+        <p>A later build could take a bring-your-own key and ask Grok Imagine for texture variants locked to this same atlas size and box-UV layout. This page does not call an API, does not store a key, and will not invent stand-in results.</p>
+        <div class="stub-fields">
+          <label>
+            Imagine API key
+            <input id="api-key" type="text" disabled placeholder="Not used in this build" autocomplete="off" aria-describedby="stub-title">
+          </label>
+          <button type="button" id="generate" disabled>Generate variants</button>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      Grok Sketch-to-UV runs in this tab. It does not connect to Grok Imagine, Blockbench, or a server.
+    </footer>
+  </div>
+
+  <noscript>
+    <p class="banner">JavaScript is required to fit the image. Processing still stays on your machine — there is no server and no Grok call.</p>
+  </noscript>
+
+  <script>
+    "use strict";
+
+    // Blockbench Cube box UV for an equal cube, uv offset [0, 0], mirror off.
+    // Rectangles follow js/outliner/types/cube.js updateUV. Face size S = atlas / 4.
+    //   up (S, 0), down (2S, 0), east (0, S), north (S, S), west (2S, S), south (3S, S).
+    // Up is sampled rotated 180 degrees and down is mirrored horizontally by Blockbench.
+    // Cells below y = 2S are padding. This file stores every face cell upright.
+
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const atlas = document.getElementById("atlas");
+    const atlasCtx = atlas.getContext("2d");
+    const scratch = document.createElement("canvas");
+    const scratchCtx = scratch.getContext("2d", { willReadFrequently: true });
+    const grid = document.getElementById("grid");
+    const drop = document.getElementById("drop");
+
+    const state = {
+      image: null,
+      url: "",
+      name: "",
+      loadToken: 0
+    };
+
+    function faceMap(size) {
+      const s = size / 4;
+      return [
+        { id: "up", name: "Up", x: s, y: 0, w: s, h: s },
+        { id: "down", name: "Down", x: s * 2, y: 0, w: s, h: s },
+        { id: "east", name: "East", x: 0, y: s, w: s, h: s },
+        { id: "north", name: "North", x: s, y: s, w: s, h: s },
+        { id: "west", name: "West", x: s * 2, y: s, w: s, h: s },
+        { id: "south", name: "South", x: s * 3, y: s, w: s, h: s }
+      ];
+    }
+
+    function selected(name) {
+      const node = document.querySelector('input[name="' + name + '"]:checked');
+      return node ? node.value : "";
+    }
+
+    function settings() {
+      return {
+        size: Number(selected("size")) || 64,
+        fit: selected("fit") || "cover",
+        layout: selected("layout") || "whole",
+        pixel: selected("pixel") || "smooth",
+        knockout: document.getElementById("knockout").checked,
+        threshold: Number(document.getElementById("threshold").value),
+        fill: document.getElementById("fill").value
+      };
+    }
+
+    function syncControls() {
+      const on = document.getElementById("knockout").checked;
+      document.getElementById("threshold").disabled = !on;
+      document.getElementById("threshold-out").textContent = document.getElementById("threshold").value;
+    }
+
+    function setError(message) {
+      document.getElementById("error").textContent = message || "";
+    }
+
+    function svgEl(name, attrs) {
+      const node = document.createElementNS(SVG_NS, name);
+      Object.keys(attrs).forEach(function (key) {
+        node.setAttribute(key, attrs[key]);
+      });
+      return node;
+    }
+
+    function addLine(x1, y1, x2, y2, width, color) {
+      grid.appendChild(svgEl("line", {
+        x1: x1, y1: y1, x2: x2, y2: y2,
+        stroke: color,
+        "stroke-width": width
+      }));
+    }
+
+    function buildGrid(size) {
+      const s = size / 4;
+      const minor = s / 2;
+      grid.setAttribute("viewBox", "0 0 " + size + " " + size);
+      grid.replaceChildren();
+
+      [
+        [0, 0, s, s],
+        [s * 3, 0, s, s],
+        [0, s * 2, size, size / 2]
+      ].forEach(function (rect) {
+        grid.appendChild(svgEl("rect", {
+          x: rect[0], y: rect[1], width: rect[2], height: rect[3],
+          fill: "rgba(27, 25, 20, 0.16)"
+        }));
+      });
+
+      for (let i = minor; i < size; i += minor) {
+        if (i % s === 0) continue;
+        addLine(i, 0, i, size, "0.35", "rgba(27, 25, 20, 0.38)");
+        addLine(0, i, size, i, "0.35", "rgba(27, 25, 20, 0.38)");
+      }
+
+      for (let i = s; i < size; i += s) {
+        addLine(i, 0, i, size, "1.35", "#f7f4ec");
+        addLine(0, i, size, i, "1.35", "#f7f4ec");
+        addLine(i, 0, i, size, "0.7", "#0d6b4c");
+        addLine(0, i, size, i, "0.7", "#0d6b4c");
+      }
+
+      grid.appendChild(svgEl("rect", {
+        x: 0.45,
+        y: 0.45,
+        width: size - 0.9,
+        height: size - 0.9,
+        fill: "none",
+        stroke: "#f7f4ec",
+        "stroke-width": "1.5"
+      }));
+      grid.appendChild(svgEl("rect", {
+        x: 0.45,
+        y: 0.45,
+        width: size - 0.9,
+        height: size - 0.9,
+        fill: "none",
+        stroke: "#0d6b4c",
+        "stroke-width": "0.75"
+      }));
+
+      const fontSize = Math.max(2.2, s * 0.2);
+      faceMap(size).forEach(function (face) {
+        const text = svgEl("text", {
+          x: face.x + face.w / 2,
+          y: face.y + face.h / 2,
+          "text-anchor": "middle",
+          "dominant-baseline": "central",
+          fill: "#1b1914",
+          stroke: "#f7f4ec",
+          "stroke-width": String(Math.max(0.55, s * 0.07)),
+          "paint-order": "stroke",
+          "font-size": String(fontSize),
+          "font-family": "Segoe UI, sans-serif",
+          "font-weight": "700"
+        });
+        text.textContent = face.name;
+        grid.appendChild(text);
+      });
+    }
+
+    function drawFitted(ctx, image, dx, dy, dw, dh, fit) {
+      if (dw <= 0 || dh <= 0 || !image.naturalWidth || !image.naturalHeight) return;
+      if (fit === "stretch") {
+        ctx.drawImage(image, dx, dy, dw, dh);
+        return;
+      }
+      const ir = image.naturalWidth / image.naturalHeight;
+      const dr = dw / dh;
+      if (fit === "contain") {
+        let w;
+        let h;
+        if (ir > dr) {
+          w = dw;
+          h = dw / ir;
+        } else {
+          h = dh;
+          w = dh * ir;
+        }
+        ctx.drawImage(image, dx + (dw - w) / 2, dy + (dh - h) / 2, w, h);
+        return;
+      }
+      let sx;
+      let sy;
+      let sw;
+      let sh;
+      if (ir > dr) {
+        sh = image.naturalHeight;
+        sw = sh * dr;
+        sx = (image.naturalWidth - sw) / 2;
+        sy = 0;
+      } else {
+        sw = image.naturalWidth;
+        sh = sw / dr;
+        sx = 0;
+        sy = (image.naturalHeight - sh) / 2;
+      }
+      ctx.drawImage(image, sx, sy, sw, sh, dx, dy, dw, dh);
+    }
+
+    function applyKnockout(ctx, width, height, threshold) {
+      const imageData = ctx.getImageData(0, 0, width, height);
+      const data = imageData.data;
+      const floor = 255 - threshold;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] === 0) continue;
+        const max = Math.max(data[i], data[i + 1], data[i + 2]);
+        const min = Math.min(data[i], data[i + 1], data[i + 2]);
+        if (min >= floor && max - min <= 28) data[i + 3] = 0;
+      }
+      ctx.putImageData(imageData, 0, 0);
+    }
+
+    function paint(options) {
+      const block = options.pixel === "smooth" || options.pixel === "nearest" ? 1 : Number(options.pixel);
+      const workSize = options.size / block;
+      scratch.width = workSize;
+      scratch.height = workSize;
+      scratchCtx.imageSmoothingEnabled = options.pixel === "smooth";
+      scratchCtx.imageSmoothingQuality = "high";
+      scratchCtx.clearRect(0, 0, workSize, workSize);
+
+      if (options.layout === "whole") {
+        drawFitted(scratchCtx, state.image, 0, 0, workSize, workSize, options.fit);
+      } else {
+        const scale = workSize / options.size;
+        faceMap(options.size).forEach(function (face) {
+          drawFitted(
+            scratchCtx,
+            state.image,
+            face.x * scale,
+            face.y * scale,
+            face.w * scale,
+            face.h * scale,
+            options.fit
+          );
+        });
+      }
+
+      if (options.knockout) applyKnockout(scratchCtx, workSize, workSize, options.threshold);
+
+      atlas.width = options.size;
+      atlas.height = options.size;
+      atlasCtx.imageSmoothingEnabled = false;
+      atlasCtx.clearRect(0, 0, options.size, options.size);
+      atlasCtx.drawImage(scratch, 0, 0, options.size, options.size);
+      if (options.fill === "white") {
+        atlasCtx.globalCompositeOperation = "destination-over";
+        atlasCtx.fillStyle = "#ffffff";
+        atlasCtx.fillRect(0, 0, options.size, options.size);
+        atlasCtx.globalCompositeOperation = "source-over";
+      }
+    }
+
+    function renderSwatches(size) {
+      faceMap(size).forEach(function (face) {
+        const canvas = document.getElementById("swatch-" + face.id);
+        canvas.width = face.w;
+        canvas.height = face.h;
+        const ctx = canvas.getContext("2d");
+        ctx.imageSmoothingEnabled = false;
+        ctx.clearRect(0, 0, face.w, face.h);
+        ctx.drawImage(atlas, face.x, face.y, face.w, face.h, 0, 0, face.w, face.h);
+      });
+    }
+
+    function render() {
+      syncControls();
+      const options = settings();
+      const face = options.size / 4;
+      atlas.width = options.size;
+      atlas.height = options.size;
+      atlasCtx.imageSmoothingEnabled = false;
+      atlasCtx.clearRect(0, 0, options.size, options.size);
+
+      if (state.image) paint(options);
+      else if (options.fill === "white") {
+        atlasCtx.fillStyle = "#ffffff";
+        atlasCtx.fillRect(0, 0, options.size, options.size);
+      }
+
+      buildGrid(options.size);
+      renderSwatches(options.size);
+
+      const place = options.layout === "whole"
+        ? "Sketch covers the whole square, including padding."
+        : "Sketch is fitted into each face. Padding stays empty.";
+      document.getElementById("atlas-caption").textContent =
+        options.size + "×" + options.size + " preview · " + face + "px faces · " + place + " Grid, labels, and shading are not in the PNG.";
+      document.getElementById("export-note").textContent =
+        "Downloads sketch-uv-" + options.size + ".png at " + options.size + "×" + options.size + ". The file is your sketch, fitted in this browser — not a Grok Imagine image.";
+
+      if (state.image) {
+        document.getElementById("status").textContent =
+          state.name + " · " + state.image.naturalWidth + "×" + state.image.naturalHeight +
+          " · atlas " + options.size + "×" + options.size + " · local only";
+        document.getElementById("original-meta").textContent =
+          state.name + " · " + state.image.naturalWidth + "×" + state.image.naturalHeight;
+      } else {
+        document.getElementById("status").textContent =
+          "No sketch loaded · atlas " + options.size + "×" + options.size + " · local only";
+        document.getElementById("original-meta").textContent = "Waiting for a sketch";
+      }
+
+      atlas.setAttribute("aria-label", "UV atlas preview, " + options.size + " by " + options.size + " pixels");
+    }
+
+    function takeFile(file) {
+      if (!file) return;
+      if (file.type && file.type.indexOf("image/") !== 0) {
+        setError("That file is not an image. Use PNG, JPEG, WebP, or GIF.");
+        return;
+      }
+      const token = ++state.loadToken;
+      const url = URL.createObjectURL(file);
+      const image = new Image();
+      image.onload = function () {
+        if (token !== state.loadToken) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        if (!image.naturalWidth || !image.naturalHeight) {
+          URL.revokeObjectURL(url);
+          setError("Could not read that image.");
+          return;
+        }
+        if (state.url) URL.revokeObjectURL(state.url);
+        state.url = url;
+        state.image = image;
+        state.name = file.name || "Pasted image";
+        const preview = document.getElementById("original");
+        preview.src = url;
+        preview.alt = "Uploaded sketch, " + state.name;
+        preview.hidden = false;
+        document.getElementById("original-empty").hidden = true;
+        document.getElementById("download").disabled = false;
+        document.getElementById("clear").disabled = false;
+        setError("");
+        render();
+      };
+      image.onerror = function () {
+        URL.revokeObjectURL(url);
+        if (token !== state.loadToken) return;
+        setError("Could not read that file. Use PNG, JPEG, WebP, or GIF.");
+      };
+      image.src = url;
+    }
+
+    function clearImage() {
+      state.loadToken += 1;
+      state.image = null;
+      state.name = "";
+      if (state.url) URL.revokeObjectURL(state.url);
+      state.url = "";
+      const preview = document.getElementById("original");
+      preview.removeAttribute("src");
+      preview.alt = "";
+      preview.hidden = true;
+      document.getElementById("original-empty").hidden = false;
+      document.getElementById("download").disabled = true;
+      document.getElementById("clear").disabled = true;
+      document.getElementById("file").value = "";
+      setError("");
+      render();
+    }
+
+    function download() {
+      if (!state.image) return;
+      const size = settings().size;
+      atlas.toBlob(function (blob) {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "sketch-uv-" + size + ".png";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+      }, "image/png");
+    }
+
+    document.getElementById("controls").addEventListener("change", render);
+    document.getElementById("controls").addEventListener("input", render);
+    document.getElementById("file").addEventListener("change", function () {
+      const file = this.files && this.files[0];
+      if (file) takeFile(file);
+      this.value = "";
+    });
+    document.getElementById("download").addEventListener("click", download);
+    document.getElementById("clear").addEventListener("click", clearImage);
+
+    let dragDepth = 0;
+    window.addEventListener("dragenter", function (event) {
+      event.preventDefault();
+      dragDepth += 1;
+      drop.classList.add("is-hot");
+    });
+    window.addEventListener("dragover", function (event) {
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    });
+    window.addEventListener("dragleave", function () {
+      dragDepth -= 1;
+      if (dragDepth <= 0) {
+        dragDepth = 0;
+        drop.classList.remove("is-hot");
+      }
+    });
+    window.addEventListener("drop", function (event) {
+      event.preventDefault();
+      dragDepth = 0;
+      drop.classList.remove("is-hot");
+      const files = event.dataTransfer && event.dataTransfer.files;
+      if (!files || !files.length) return;
+      const file = Array.prototype.find.call(files, function (item) {
+        return !item.type || item.type.indexOf("image/") === 0;
+      });
+      if (!file) {
+        setError("That file is not an image. Use PNG, JPEG, WebP, or GIF.");
+        return;
+      }
+      takeFile(file);
+    });
+    window.addEventListener("paste", function (event) {
+      const files = event.clipboardData && event.clipboardData.files;
+      if (!files || !files.length) return;
+      const file = Array.prototype.find.call(files, function (item) {
+        return !item.type || item.type.indexOf("image/") === 0;
+      });
+      if (!file) return;
+      event.preventDefault();
+      takeFile(file);
+    });
+
+    render();
+  </script>
+</body>
+</html>
