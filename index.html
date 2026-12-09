@@ -390,6 +390,7 @@
 
     #clear,
     #forget-key,
+    #cancel-generate,
     #use-local {
       background: var(--panel-2);
       color: var(--ink);
@@ -663,7 +664,7 @@
 
       <section class="panel" id="variants" aria-labelledby="variants-title">
         <h2 id="variants-title">Texture variants</h2>
-        <p id="variant-help">Paste a key from <a href="https://console.x.ai" target="_blank" rel="noopener noreferrer">console.x.ai</a>, then generate. That calls Grok Imagine image edits (<code>grok-imagine-image-2.0</code>) on the current local atlas and scales each result back to this atlas size. With no key, only the local fit runs.</p>
+        <p id="variant-help">Paste a key from <a href="https://console.x.ai" target="_blank" rel="noopener noreferrer">console.x.ai</a>. It stays in this tab unless you check Remember. Only <strong>Generate variants</strong> calls Grok Imagine image edits (<code>grok-imagine-image-2.0</code>), then this page scales each result to the atlas. With no key, only the local fit runs.</p>
         <div class="key-row">
           <label class="field" for="api-key">
             xAI API key
@@ -675,6 +676,10 @@
           <input id="show-key" type="checkbox">
           <span>Show key</span>
         </label>
+        <label class="check">
+          <input id="remember-key" type="checkbox">
+          <span>Remember on this browser. Other pages on this site can then read the key until you forget it.</span>
+        </label>
         <p class="fine" id="key-status"></p>
         <label class="field" for="style-note">
           Style note, optional
@@ -682,6 +687,7 @@
         </label>
         <div class="action-row">
           <button type="button" id="generate">Generate variants</button>
+          <button type="button" id="cancel-generate" hidden>Cancel request</button>
         </div>
         <p class="error" id="variant-error" role="alert"></p>
         <p class="fine" id="variant-status" aria-live="polite"></p>
@@ -696,7 +702,7 @@
     </main>
 
     <footer>
-      The fit runs in this tab. Generate variants calls api.x.ai with your key and does not send that key to this site.
+      The fit runs in this tab. Generate variants is the only control that calls api.x.ai. The key is not sent to this site.
     </footer>
   </div>
 
@@ -722,9 +728,13 @@
     const drop = document.getElementById("drop");
 
     const STORAGE_KEY = "grok-sketch-to-uv.xai-api-key";
+    const REMEMBER_KEY = "grok-sketch-to-uv.remember-xai-key";
     const IMAGINE_MODEL = "grok-imagine-image-2.0";
     const IMAGINE_ENDPOINT = "https://api.x.ai/v1/images/edits";
     const VARIANT_COUNT = 2;
+    const REQUEST_TIMEOUT_MS = 120000;
+    const STOPPED_MESSAGE = "Stopped this request on the page. If xAI already accepted it, the key can still be billed. No variant will be applied.";
+    const TIMEOUT_MESSAGE = "Stopped waiting after 2 minutes. If xAI already accepted the request, the key can still be billed. No variant was applied.";
 
     const state = {
       image: null,
@@ -736,7 +746,10 @@
       variantMeta: null,
       generating: false,
       requestToken: 0,
-      storageAvailable: true
+      controller: null,
+      timeoutId: null,
+      keyWhere: "none",
+      migrated: false
     };
 
     function faceMap(size) {
@@ -1073,31 +1086,72 @@
       document.getElementById("variant-status").textContent = message || "";
     }
 
-    function persistKey(value) {
+    function storageGet(store, key) {
+      try { return store.getItem(key) || ""; }
+      catch (err) { return ""; }
+    }
+
+    function storageSet(store, key, value) {
       try {
-        if (value) localStorage.setItem(STORAGE_KEY, value);
-        else localStorage.removeItem(STORAGE_KEY);
-        state.storageAvailable = true;
+        store.setItem(key, value);
         return true;
       } catch (err) {
-        state.storageAvailable = false;
         return false;
       }
+    }
+
+    function storageRemove(store, key) {
+      try {
+        store.removeItem(key);
+        return true;
+      } catch (err) {
+        return false;
+      }
+    }
+
+    function persistKey(value) {
+      const trimmed = String(value || "").trim();
+      const wantRemember = document.getElementById("remember-key").checked && !!trimmed;
+      let localOk = false;
+      if (wantRemember) {
+        localOk = storageSet(localStorage, STORAGE_KEY, trimmed) && storageSet(localStorage, REMEMBER_KEY, "1");
+        if (!localOk) {
+          storageRemove(localStorage, STORAGE_KEY);
+          storageRemove(localStorage, REMEMBER_KEY);
+        }
+      } else {
+        storageRemove(localStorage, STORAGE_KEY);
+        storageRemove(localStorage, REMEMBER_KEY);
+      }
+      const sessionOk = trimmed
+        ? storageSet(sessionStorage, STORAGE_KEY, trimmed)
+        : storageRemove(sessionStorage, STORAGE_KEY);
+      if (!trimmed) state.keyWhere = "none";
+      else if (wantRemember && localOk) state.keyWhere = "local";
+      else if (sessionOk) state.keyWhere = "session";
+      else state.keyWhere = "memory";
+      if (!wantRemember) state.migrated = false;
     }
 
     function syncKeyUi() {
       const key = currentKey();
       const generate = document.getElementById("generate");
+      const remember = document.getElementById("remember-key").checked;
       generate.disabled = !key || state.generating;
-      generate.textContent = state.generating ? "Generating…" : "Generate variants";
-      document.getElementById("forget-key").disabled = !key;
+      generate.textContent = "Generate variants";
+      document.getElementById("cancel-generate").hidden = !state.generating;
+      document.getElementById("forget-key").disabled = !key && !state.generating;
       const status = document.getElementById("key-status");
       if (!key) {
-        status.textContent = "No key saved. Fitting stays in this browser, and Generate stays off until you paste a key.";
-      } else if (!state.storageAvailable) {
-        status.textContent = "This key is only in the field. The browser refused to save it, so a reload will clear it.";
+        status.textContent = "No key in this tab. Generate stays off, and the fit stays local. The key is not saved on this site unless you check Remember.";
+      } else if (state.keyWhere === "memory") {
+        status.textContent = "This browser refused to store the key. It stays in the field until you reload.";
+      } else if (remember) {
+        status.textContent = "Remembered on this site. Other pages on this site can read it until you use Forget key.";
+      } else if (state.migrated) {
+        status.textContent = "A previously saved key was moved into this tab and removed from site storage. Closing the tab clears it. Check Remember only if you want it kept.";
       } else {
-        status.textContent = "Key saved in this browser’s local storage. Forget key removes it. It is not added to the page address.";
+        status.textContent = "This tab only. Closing the tab clears the key. It is not saved for the next visit. Forget key removes it now.";
       }
     }
 
@@ -1110,11 +1164,24 @@
       document.getElementById("variant-source").textContent = "";
     }
 
-    function cancelGeneration() {
+    function stopGeneration() {
+      const wasRunning = state.generating;
       state.requestToken += 1;
+      if (state.timeoutId) {
+        clearTimeout(state.timeoutId);
+        state.timeoutId = null;
+      }
+      if (state.controller) {
+        state.controller.abort();
+        state.controller = null;
+      }
       state.generating = false;
-      setVariantStatus("");
+      if (wasRunning) {
+        setVariantError(STOPPED_MESSAGE);
+        setVariantStatus("");
+      }
       syncKeyUi();
+      return wasRunning;
     }
 
     function syncVariantPressed() {
@@ -1259,7 +1326,12 @@
       return redact(message);
     }
 
-    async function imageFromItem(item) {
+    async function imageFromItem(item, signal) {
+      if (signal && signal.aborted) {
+        const abortError = new Error("Aborted");
+        abortError.name = "AbortError";
+        throw abortError;
+      }
       if (item && item.b64_json) {
         const mime = typeof item.mime_type === "string" && item.mime_type.indexOf("image/") === 0
           ? item.mime_type
@@ -1269,8 +1341,9 @@
       if (item && item.url) {
         let response;
         try {
-          response = await fetch(item.url, { mode: "cors", referrerPolicy: "no-referrer" });
+          response = await fetch(item.url, { mode: "cors", referrerPolicy: "no-referrer", signal: signal });
         } catch (err) {
+          if (err && err.name === "AbortError") throw err;
           throw new Error("xAI returned a hosted image URL, and this page could not read it. No stand-in was drawn.");
         }
         if (!response.ok) {
@@ -1317,17 +1390,26 @@
         return;
       }
       const token = ++state.requestToken;
+      const controller = new AbortController();
+      let timedOut = false;
+      const timeoutId = setTimeout(function () {
+        timedOut = true;
+        controller.abort();
+      }, REQUEST_TIMEOUT_MS);
+      state.controller = controller;
+      state.timeoutId = timeoutId;
       state.generating = true;
       syncKeyUi();
       setVariantError("");
-      setVariantStatus("Calling " + IMAGINE_ENDPOINT + " (" + IMAGINE_MODEL + ") for " + VARIANT_COUNT + " variants. The key goes only to api.x.ai.");
+      setVariantStatus("Calling " + IMAGINE_ENDPOINT + " (" + IMAGINE_MODEL + ") for " + VARIANT_COUNT + " variants. Cancel stops this page from using the result. Waiting stops after 2 minutes. If xAI already accepted the request, it can still bill the key.");
       try {
         const options = settings();
         const dataUrl = await blobToDataUrl(await localAtlasBlob(options));
-        if (token !== state.requestToken) return;
+        if (token !== state.requestToken || controller.signal.aborted) return;
         const response = await fetch(IMAGINE_ENDPOINT, {
           method: "POST",
           referrerPolicy: "no-referrer",
+          signal: controller.signal,
           headers: {
             "Authorization": "Bearer " + key,
             "Content-Type": "application/json"
@@ -1356,7 +1438,7 @@
         const loaded = [];
         let croppedAny = false;
         for (let i = 0; i < records.length; i += 1) {
-          const image = await imageFromItem(records[i]);
+          const image = await imageFromItem(records[i], controller.signal);
           if (token !== state.requestToken) return;
           if (image.naturalWidth !== image.naturalHeight) {
             loaded.push({ image: await squareCrop(image), cropped: true });
@@ -1375,10 +1457,18 @@
         setVariantStatus("");
       } catch (err) {
         if (token !== state.requestToken) return;
+        if (err && err.name === "AbortError") {
+          setVariantError(timedOut ? TIMEOUT_MESSAGE : STOPPED_MESSAGE);
+          setVariantStatus("");
+          return;
+        }
         const message = describeFailure(err);
         setVariantError(/variant|stand-in/i.test(message) ? message : message + " No variant was created.");
         setVariantStatus("");
       } finally {
+        clearTimeout(timeoutId);
+        if (state.timeoutId === timeoutId) state.timeoutId = null;
+        if (state.controller === controller) state.controller = null;
         if (token === state.requestToken) {
           state.generating = false;
           syncKeyUi();
@@ -1386,12 +1476,52 @@
       }
     }
 
+    function loadStoredKey() {
+      const sessionKey = storageGet(sessionStorage, STORAGE_KEY).trim();
+      const localKey = storageGet(localStorage, STORAGE_KEY).trim();
+      const remember = storageGet(localStorage, REMEMBER_KEY) === "1" && !!localKey;
+      const input = document.getElementById("api-key");
+      const box = document.getElementById("remember-key");
+      if (remember) {
+        input.value = localKey;
+        box.checked = true;
+        storageSet(sessionStorage, STORAGE_KEY, localKey);
+        state.keyWhere = "local";
+        state.migrated = false;
+        return;
+      }
+      storageRemove(localStorage, STORAGE_KEY);
+      storageRemove(localStorage, REMEMBER_KEY);
+      box.checked = false;
+      if (sessionKey) {
+        input.value = sessionKey;
+        state.keyWhere = "session";
+        state.migrated = false;
+        return;
+      }
+      if (localKey) {
+        input.value = localKey;
+        storageSet(sessionStorage, STORAGE_KEY, localKey);
+        state.keyWhere = "session";
+        state.migrated = true;
+        return;
+      }
+      state.keyWhere = "none";
+      state.migrated = false;
+    }
+
     function forgetKey() {
-      try { localStorage.removeItem(STORAGE_KEY); } catch (err) { state.storageAvailable = false; }
+      stopGeneration();
+      storageRemove(localStorage, STORAGE_KEY);
+      storageRemove(localStorage, REMEMBER_KEY);
+      storageRemove(sessionStorage, STORAGE_KEY);
       const input = document.getElementById("api-key");
       input.value = "";
       input.type = "password";
       document.getElementById("show-key").checked = false;
+      document.getElementById("remember-key").checked = false;
+      state.keyWhere = "none";
+      state.migrated = false;
       syncKeyUi();
     }
 
@@ -1418,9 +1548,9 @@
         state.url = url;
         state.image = image;
         state.name = file.name || "Pasted image";
-        cancelGeneration();
+        const stopped = stopGeneration();
         clearVariantResults();
-        setVariantError("");
+        if (!stopped) setVariantError("");
         const preview = document.getElementById("original");
         preview.src = url;
         preview.alt = "Uploaded sketch, " + state.name;
@@ -1454,9 +1584,9 @@
       document.getElementById("clear").disabled = true;
       document.getElementById("file").value = "";
       setError("");
-      cancelGeneration();
+      const stopped = stopGeneration();
       clearVariantResults();
-      setVariantError("");
+      if (!stopped) setVariantError("");
       render();
     }
 
@@ -1487,36 +1617,39 @@
     document.getElementById("clear").addEventListener("click", clearImage);
     document.getElementById("api-key").addEventListener("input", function () {
       persistKey(this.value.trim());
-      syncKeyUi();
+      if (!this.value.trim() && state.generating) stopGeneration();
+      else syncKeyUi();
     });
     document.getElementById("api-key").addEventListener("blur", function () {
       this.value = this.value.trim();
       persistKey(this.value);
-      syncKeyUi();
+      if (!this.value && state.generating) stopGeneration();
+      else syncKeyUi();
     });
+    function ignoreEnter(event) {
+      if (event.key === "Enter") event.preventDefault();
+    }
+    document.getElementById("api-key").addEventListener("keydown", ignoreEnter);
+    document.getElementById("style-note").addEventListener("keydown", ignoreEnter);
     document.getElementById("show-key").addEventListener("change", function () {
       document.getElementById("api-key").type = this.checked ? "text" : "password";
+    });
+    document.getElementById("remember-key").addEventListener("change", function () {
+      persistKey(currentKey());
+      syncKeyUi();
     });
     document.getElementById("forget-key").addEventListener("click", forgetKey);
     document.getElementById("generate").addEventListener("click", function () {
       generateVariants();
     });
+    document.getElementById("cancel-generate").addEventListener("click", function () {
+      stopGeneration();
+    });
     document.getElementById("use-local").addEventListener("click", function () {
       state.selectedVariant = -1;
       render();
     });
-    document.getElementById("variants").addEventListener("keydown", function (event) {
-      if (event.key !== "Enter" || event.target === document.getElementById("forget-key")) return;
-      if (event.target && event.target.id === "show-key") return;
-      event.preventDefault();
-      if (!document.getElementById("generate").disabled) generateVariants();
-    });
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY) || "";
-      if (saved) document.getElementById("api-key").value = saved;
-    } catch (err) {
-      state.storageAvailable = false;
-    }
+    loadStoredKey();
 
     let dragDepth = 0;
     window.addEventListener("dragenter", function (event) {
