@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <meta name="description" content="Fit a sketch into a Blockbench-style cube UV atlas and download a PNG. Processing stays in the browser. Grok Imagine is not connected.">
+  <meta name="description" content="Fit a sketch into a Blockbench-style cube UV atlas in the browser. Optionally call Grok Imagine with your own xAI API key for texture variants.">
   <title>Grok Sketch-to-UV</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23f4efe4'/%3E%3Crect x='4' y='0' width='4' height='4' fill='%230d6b4c'/%3E%3Crect x='8' y='0' width='4' height='4' fill='%230d6b4c'/%3E%3Crect y='4' width='4' height='4' fill='%230d6b4c'/%3E%3Crect x='4' y='4' width='4' height='4' fill='%230d6b4c'/%3E%3Crect x='8' y='4' width='4' height='4' fill='%230d6b4c'/%3E%3Crect x='12' y='4' width='4' height='4' fill='%230d6b4c'/%3E%3C/svg%3E">
   <style>
@@ -35,32 +35,14 @@
       font: 16px/1.45 "Segoe UI", "Avenir Next", "Helvetica Neue", sans-serif;
     }
 
-    .banner {
-      background: var(--warn);
-      color: var(--warn-ink);
-      border-bottom: 2px solid var(--line);
-    }
-
-    .banner-inner,
     .wrap {
       width: min(1080px, 100%);
       margin-inline: auto;
       padding-inline: 16px;
+      padding-bottom: 56px;
     }
 
-    .banner-inner { padding-block: 12px 14px; }
-
-    .banner-kicker {
-      margin: 0;
-      font-size: 0.78rem;
-      font-weight: 800;
-      letter-spacing: 0.07em;
-      text-transform: uppercase;
-    }
-
-    .banner p { margin: 4px 0 0; }
-
-    .wrap { padding-bottom: 56px; }
+    a { color: var(--accent); }
 
     header {
       display: flex;
@@ -399,14 +381,16 @@
       opacity: 0.45;
     }
 
-    #download {
+    #download,
+    #generate {
       background: var(--accent);
       color: var(--accent-ink);
       border: 1px solid var(--accent);
     }
 
     #clear,
-    .stub button {
+    #forget-key,
+    #use-local {
       background: var(--panel-2);
       color: var(--ink);
       border: 1px solid var(--line);
@@ -435,39 +419,94 @@
     }
 
     details p,
-    .stub p { max-width: 75ch; }
+    .panel p { max-width: 75ch; }
 
-    .stub {
+    .panel {
       margin-top: 14px;
       padding: 12px;
-      background: #efeae0;
-      border: 1px dashed #6f685c;
+      background: var(--panel);
+      border: 1px solid var(--line);
     }
 
-    .stub h2 { font-size: 1.05rem; }
+    .panel h2 { font-size: 1.05rem; }
 
-    .stub-kicker {
-      margin: 0 0 4px;
-      font-size: 0.75rem;
-      font-weight: 800;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--muted);
-    }
+    .panel .action-row { margin-top: 10px; }
 
-    .stub-fields {
-      display: grid;
+    .key-row {
+      display: flex;
+      flex-wrap: wrap;
       gap: 8px;
-      max-width: 420px;
+      align-items: end;
+      margin-top: 10px;
     }
 
-    .stub input {
+    .field {
+      display: grid;
+      gap: 4px;
+      flex: 1 1 16rem;
+      margin-top: 10px;
+      font-size: 0.85rem;
+      font-weight: 700;
+    }
+
+    .key-row .field { margin-top: 0; }
+
+    .field input {
       width: 100%;
       min-height: 44px;
       padding: 0 10px;
       font: inherit;
+      font-weight: 400;
       border: 1px solid var(--soft);
-      background: #f7f4ec;
+      background: var(--panel-2);
+    }
+
+    .variant-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 12px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .variant-pick {
+      display: grid;
+      gap: 4px;
+      width: 108px;
+      padding: 6px;
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      text-align: left;
+    }
+
+    .variant-pick[aria-pressed="true"],
+    #use-local[aria-pressed="true"] {
+      border-color: var(--accent);
+      outline: 2px solid var(--accent);
+    }
+
+    .variant-pick img {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 1;
+      object-fit: cover;
+      background: #fff;
+      image-rendering: pixelated;
+    }
+
+    .variant-pick span {
+      font-size: 0.78rem;
+    }
+
+    #variant-results[hidden] { display: none; }
+
+    .noscript {
+      margin: 0;
+      padding: 12px 16px;
+      background: var(--warn);
+      color: var(--warn-ink);
     }
 
     footer {
@@ -488,13 +527,6 @@
   </style>
 </head>
 <body>
-  <div class="banner">
-    <div class="banner-inner">
-      <p class="banner-kicker" id="honesty">Local only — Grok Imagine is not connected</p>
-      <p>This MVP does not call Grok Imagine or any other model. Your sketch is scaled, fitted, and exported in this browser. The PNG is your image under these UV constraints, not a Grok-generated texture.</p>
-    </div>
-  </div>
-
   <div class="wrap">
     <header>
       <div class="mark" aria-hidden="true">
@@ -506,7 +538,7 @@
       <div>
         <p class="kicker">Local UV fitter</p>
         <h1>Grok Sketch-to-UV</h1>
-        <p class="lede">Fit a sketch or reference into a fixed Minecraft / Blockbench cube atlas and download a PNG. Meant as a follow-on after a model exists — this page only constrains the texture.</p>
+        <p class="lede">Fit a sketch or reference into a fixed Minecraft / Blockbench cube atlas and download a PNG. The fit runs in this browser. <a href="#variants">Add an xAI API key</a> when you want Grok Imagine texture variants of that atlas.</p>
       </div>
     </header>
 
@@ -515,7 +547,7 @@
         <input id="file" type="file" accept="image/*">
         <span>
           <strong>Drop a sketch, or click to choose</strong>
-          <span>PNG, JPEG, WebP, or GIF. Pasted images work too. Nothing is uploaded.</span>
+          <span>PNG, JPEG, WebP, or GIF. Pasted images work too. Fitting does not upload the file.</span>
         </span>
       </label>
       <p class="error" id="error" role="alert"></p>
@@ -629,27 +661,47 @@
         <p>East, north, west, and south are stored upright. Blockbench samples the up cell rotated 180° and the down cell mirrored left-right. Flip those two faces in Blockbench if the model should match the sketch. The preview grid, labels, dim padding, and checkerboard are not part of the file.</p>
       </details>
 
-      <section class="stub" id="future-stub" aria-labelledby="stub-title">
-        <p class="stub-kicker">Stub</p>
-        <h2 id="stub-title">Grok Imagine texture variants — not connected</h2>
-        <p>A later build could take a bring-your-own key and ask Grok Imagine for texture variants locked to this same atlas size and box-UV layout. This page does not call an API, does not store a key, and will not invent stand-in results.</p>
-        <div class="stub-fields">
-          <label>
-            Imagine API key
-            <input id="api-key" type="text" disabled placeholder="Not used in this build" autocomplete="off" aria-describedby="stub-title">
+      <section class="panel" id="variants" aria-labelledby="variants-title">
+        <h2 id="variants-title">Texture variants</h2>
+        <p id="variant-help">Paste a key from <a href="https://console.x.ai" target="_blank" rel="noopener noreferrer">console.x.ai</a>, then generate. That calls Grok Imagine image edits (<code>grok-imagine-image-2.0</code>) on the current local atlas and scales each result back to this atlas size. With no key, only the local fit runs.</p>
+        <div class="key-row">
+          <label class="field" for="api-key">
+            xAI API key
+            <input id="api-key" type="password" name="xai-api-key" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste a key from console.x.ai" aria-describedby="variant-help key-status">
           </label>
-          <button type="button" id="generate" disabled>Generate variants</button>
+          <button type="button" id="forget-key">Forget key</button>
+        </div>
+        <label class="check">
+          <input id="show-key" type="checkbox">
+          <span>Show key</span>
+        </label>
+        <p class="fine" id="key-status"></p>
+        <label class="field" for="style-note">
+          Style note, optional
+          <input id="style-note" type="text" maxlength="200" autocomplete="off" placeholder="e.g. flat mossy stone">
+        </label>
+        <div class="action-row">
+          <button type="button" id="generate">Generate variants</button>
+        </div>
+        <p class="error" id="variant-error" role="alert"></p>
+        <p class="fine" id="variant-status" aria-live="polite"></p>
+        <div id="variant-results" hidden>
+          <ul id="variant-list" class="variant-list"></ul>
+          <div class="action-row" style="margin-top: 10px">
+            <button type="button" id="use-local" aria-pressed="true">Use local fit</button>
+          </div>
+          <p class="fine" id="variant-source"></p>
         </div>
       </section>
     </main>
 
     <footer>
-      Grok Sketch-to-UV runs in this tab. It does not connect to Grok Imagine, Blockbench, or a server.
+      The fit runs in this tab. Generate variants calls api.x.ai with your key and does not send that key to this site.
     </footer>
   </div>
 
   <noscript>
-    <p class="banner">JavaScript is required to fit the image. Processing still stays on your machine — there is no server and no Grok call.</p>
+    <p class="noscript">JavaScript is required to fit a sketch and to call xAI. With JavaScript off, this page does not send a key.</p>
   </noscript>
 
   <script>
@@ -669,11 +721,22 @@
     const grid = document.getElementById("grid");
     const drop = document.getElementById("drop");
 
+    const STORAGE_KEY = "grok-sketch-to-uv.xai-api-key";
+    const IMAGINE_MODEL = "grok-imagine-image-2.0";
+    const IMAGINE_ENDPOINT = "https://api.x.ai/v1/images/edits";
+    const VARIANT_COUNT = 2;
+
     const state = {
       image: null,
       url: "",
       name: "",
-      loadToken: 0
+      loadToken: 0,
+      variants: [],
+      selectedVariant: -1,
+      variantMeta: null,
+      generating: false,
+      requestToken: 0,
+      storageAvailable: true
     };
 
     function faceMap(size) {
@@ -852,23 +915,32 @@
       ctx.putImageData(imageData, 0, 0);
     }
 
-    function paint(options) {
+    function paintInto(target, image, options, mode) {
       const block = options.pixel === "smooth" || options.pixel === "nearest" ? 1 : Number(options.pixel);
       const workSize = options.size / block;
+      const smooth = options.pixel === "smooth";
       scratch.width = workSize;
       scratch.height = workSize;
-      scratchCtx.imageSmoothingEnabled = options.pixel === "smooth";
+      scratchCtx.imageSmoothingEnabled = smooth;
       scratchCtx.imageSmoothingQuality = "high";
       scratchCtx.clearRect(0, 0, workSize, workSize);
 
-      if (options.layout === "whole") {
-        drawFitted(scratchCtx, state.image, 0, 0, workSize, workSize, options.fit);
+      if (mode === "variant" || options.layout === "whole") {
+        drawFitted(
+          scratchCtx,
+          image,
+          0,
+          0,
+          workSize,
+          workSize,
+          mode === "variant" ? "stretch" : options.fit
+        );
       } else {
         const scale = workSize / options.size;
         faceMap(options.size).forEach(function (face) {
           drawFitted(
             scratchCtx,
-            state.image,
+            image,
             face.x * scale,
             face.y * scale,
             face.w * scale,
@@ -878,18 +950,21 @@
         });
       }
 
-      if (options.knockout) applyKnockout(scratchCtx, workSize, workSize, options.threshold);
+      if (mode !== "variant" && options.knockout) {
+        applyKnockout(scratchCtx, workSize, workSize, options.threshold);
+      }
 
-      atlas.width = options.size;
-      atlas.height = options.size;
-      atlasCtx.imageSmoothingEnabled = false;
-      atlasCtx.clearRect(0, 0, options.size, options.size);
-      atlasCtx.drawImage(scratch, 0, 0, options.size, options.size);
-      if (options.fill === "white") {
-        atlasCtx.globalCompositeOperation = "destination-over";
-        atlasCtx.fillStyle = "#ffffff";
-        atlasCtx.fillRect(0, 0, options.size, options.size);
-        atlasCtx.globalCompositeOperation = "source-over";
+      const ctx = target.getContext("2d");
+      target.width = options.size;
+      target.height = options.size;
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, options.size, options.size);
+      ctx.drawImage(scratch, 0, 0, options.size, options.size);
+      if (mode !== "variant" && options.fill === "white") {
+        ctx.globalCompositeOperation = "destination-over";
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, options.size, options.size);
+        ctx.globalCompositeOperation = "source-over";
       }
     }
 
@@ -914,7 +989,9 @@
       atlasCtx.imageSmoothingEnabled = false;
       atlasCtx.clearRect(0, 0, options.size, options.size);
 
-      if (state.image) paint(options);
+      const variant = selectedVariant();
+      if (variant) paintInto(atlas, variant.image, options, "variant");
+      else if (state.image) paintInto(atlas, state.image, options, "fit");
       else if (options.fill === "white") {
         atlasCtx.fillStyle = "#ffffff";
         atlasCtx.fillRect(0, 0, options.size, options.size);
@@ -922,28 +999,400 @@
 
       buildGrid(options.size);
       renderSwatches(options.size);
+      syncVariantPressed();
+      writeVariantSource(options);
 
       const place = options.layout === "whole"
         ? "Sketch covers the whole square, including padding."
         : "Sketch is fitted into each face. Padding stays empty.";
-      document.getElementById("atlas-caption").textContent =
-        options.size + "×" + options.size + " preview · " + face + "px faces · " + place + " Grid, labels, and shading are not in the PNG.";
-      document.getElementById("export-note").textContent =
-        "Downloads sketch-uv-" + options.size + ".png at " + options.size + "×" + options.size + ". The file is your sketch, fitted in this browser — not a Grok Imagine image.";
+      if (variant) {
+        document.getElementById("atlas-caption").textContent =
+          options.size + "×" + options.size + " preview · variant " + (state.selectedVariant + 1) +
+          " scaled to this atlas. Fit and placement still belong to the local sketch. Grid and labels are not in the PNG.";
+        document.getElementById("export-note").textContent =
+          "Downloads sketch-uv-" + options.size + ".png at " + options.size + "×" + options.size +
+          ". This file is that Grok Imagine result, scaled here to the box-UV atlas.";
+        document.getElementById("status").textContent =
+          "Variant " + (state.selectedVariant + 1) + " · " + IMAGINE_MODEL +
+          " · atlas " + options.size + "×" + options.size;
+      } else {
+        document.getElementById("atlas-caption").textContent =
+          options.size + "×" + options.size + " preview · " + face + "px faces · " + place + " Grid, labels, and shading are not in the PNG.";
+        document.getElementById("export-note").textContent =
+          "Downloads sketch-uv-" + options.size + ".png at " + options.size + "×" + options.size +
+          ". The file is your sketch, fitted in this browser.";
+        if (state.image) {
+          document.getElementById("status").textContent =
+            state.name + " · " + state.image.naturalWidth + "×" + state.image.naturalHeight +
+            " · atlas " + options.size + "×" + options.size + " · local fit";
+        } else {
+          document.getElementById("status").textContent =
+            "No sketch loaded · atlas " + options.size + "×" + options.size + " · local fit";
+        }
+      }
 
       if (state.image) {
-        document.getElementById("status").textContent =
-          state.name + " · " + state.image.naturalWidth + "×" + state.image.naturalHeight +
-          " · atlas " + options.size + "×" + options.size + " · local only";
         document.getElementById("original-meta").textContent =
           state.name + " · " + state.image.naturalWidth + "×" + state.image.naturalHeight;
       } else {
-        document.getElementById("status").textContent =
-          "No sketch loaded · atlas " + options.size + "×" + options.size + " · local only";
         document.getElementById("original-meta").textContent = "Waiting for a sketch";
       }
 
-      atlas.setAttribute("aria-label", "UV atlas preview, " + options.size + " by " + options.size + " pixels");
+      const canExport = !!(state.image || variant);
+      document.getElementById("download").disabled = !canExport;
+      document.getElementById("clear").disabled = !state.image && state.variants.length === 0;
+      atlas.setAttribute(
+        "aria-label",
+        variant
+          ? "UV atlas preview of variant " + (state.selectedVariant + 1) + ", " + options.size + " by " + options.size + " pixels"
+          : "UV atlas preview, " + options.size + " by " + options.size + " pixels"
+      );
+    }
+
+    function selectedVariant() {
+      if (state.selectedVariant < 0) return null;
+      return state.variants[state.selectedVariant] || null;
+    }
+
+    function currentKey() {
+      return document.getElementById("api-key").value.trim();
+    }
+
+    function redact(text) {
+      const key = currentKey();
+      let out = String(text || "");
+      if (key) out = out.split(key).join("[redacted]");
+      return out;
+    }
+
+    function setVariantError(message) {
+      document.getElementById("variant-error").textContent = message || "";
+    }
+
+    function setVariantStatus(message) {
+      document.getElementById("variant-status").textContent = message || "";
+    }
+
+    function persistKey(value) {
+      try {
+        if (value) localStorage.setItem(STORAGE_KEY, value);
+        else localStorage.removeItem(STORAGE_KEY);
+        state.storageAvailable = true;
+        return true;
+      } catch (err) {
+        state.storageAvailable = false;
+        return false;
+      }
+    }
+
+    function syncKeyUi() {
+      const key = currentKey();
+      const generate = document.getElementById("generate");
+      generate.disabled = !key || state.generating;
+      generate.textContent = state.generating ? "Generating…" : "Generate variants";
+      document.getElementById("forget-key").disabled = !key;
+      const status = document.getElementById("key-status");
+      if (!key) {
+        status.textContent = "No key saved. Fitting stays in this browser, and Generate stays off until you paste a key.";
+      } else if (!state.storageAvailable) {
+        status.textContent = "This key is only in the field. The browser refused to save it, so a reload will clear it.";
+      } else {
+        status.textContent = "Key saved in this browser’s local storage. Forget key removes it. It is not added to the page address.";
+      }
+    }
+
+    function clearVariantResults() {
+      state.variants = [];
+      state.selectedVariant = -1;
+      state.variantMeta = null;
+      document.getElementById("variant-list").replaceChildren();
+      document.getElementById("variant-results").hidden = true;
+      document.getElementById("variant-source").textContent = "";
+    }
+
+    function cancelGeneration() {
+      state.requestToken += 1;
+      state.generating = false;
+      setVariantStatus("");
+      syncKeyUi();
+    }
+
+    function syncVariantPressed() {
+      const buttons = document.querySelectorAll(".variant-pick");
+      Array.prototype.forEach.call(buttons, function (button, index) {
+        button.setAttribute("aria-pressed", index === state.selectedVariant ? "true" : "false");
+      });
+      const local = document.getElementById("use-local");
+      if (local) local.setAttribute("aria-pressed", state.selectedVariant < 0 ? "true" : "false");
+    }
+
+    function writeVariantSource(options) {
+      const node = document.getElementById("variant-source");
+      const meta = state.variantMeta;
+      if (!meta) {
+        node.textContent = "";
+        return;
+      }
+      let text = "Called POST https://api.x.ai/v1/images/edits with model " + IMAGINE_MODEL +
+        ", aspect ratio 1:1, resolution 1k, " + meta.count + " image" + (meta.count === 1 ? "" : "s") +
+        ". This page scaled each result to " + options.size + "×" + options.size + ".";
+      if (meta.cropped) text += " A non-square result was center-cropped to a square first.";
+      if (meta.cost) text += meta.cost;
+      node.textContent = text;
+    }
+
+    function costSentence(usage) {
+      if (!usage || typeof usage.cost_in_usd_ticks !== "number" || !isFinite(usage.cost_in_usd_ticks)) return "";
+      const dollars = usage.cost_in_usd_ticks / 10000000000;
+      const formatted = dollars.toLocaleString("en-US", {
+        style: "currency",
+        currency: "USD",
+        maximumFractionDigits: 4
+      });
+      return " xAI reported " + formatted + " for this request.";
+    }
+
+    function styleNote(key) {
+      const raw = document.getElementById("style-note").value || "";
+      let note = raw.replace(/[\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+      if (key && note.indexOf(key) !== -1) note = note.split(key).join("");
+      return note.trim();
+    }
+
+    function buildPrompt(options, note) {
+      const face = options.size / 4;
+      let prompt = "Restyle this square texture atlas as a distinct variant. Keep the same crop and keep every painted region in the same place. It is a Blockbench box-UV atlas: top row is empty, up face, down face, empty; second row is east, north, west, south; the bottom half is empty padding. Face size is " +
+        face + " pixels on a " + options.size + " atlas. Do not add text, labels, grids, arrows, frames, or a surrounding scene.";
+      if (note) prompt += " Style note: " + note + ".";
+      else prompt += " Keep the same subject, with a visibly different surface treatment.";
+      return prompt;
+    }
+
+    function loadImage(src) {
+      return new Promise(function (resolve, reject) {
+        const image = new Image();
+        image.onload = function () {
+          if (!image.naturalWidth || !image.naturalHeight) {
+            reject(new Error("xAI returned an image this page could not decode."));
+            return;
+          }
+          resolve(image);
+        };
+        image.onerror = function () {
+          reject(new Error("xAI returned an image this page could not decode."));
+        };
+        image.src = src;
+      });
+    }
+
+    function blobToDataUrl(blob) {
+      return new Promise(function (resolve, reject) {
+        const reader = new FileReader();
+        reader.onload = function () { resolve(String(reader.result || "")); };
+        reader.onerror = function () { reject(new Error("Could not read the atlas to send.")); };
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    function localAtlasBlob(options) {
+      const fitted = document.createElement("canvas");
+      paintInto(fitted, state.image, options, "fit");
+      const big = document.createElement("canvas");
+      big.width = 512;
+      big.height = 512;
+      const ctx = big.getContext("2d");
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(fitted, 0, 0, 512, 512);
+      return new Promise(function (resolve, reject) {
+        big.toBlob(function (blob) {
+          if (!blob) reject(new Error("Could not encode the atlas to send."));
+          else resolve(blob);
+        }, "image/png");
+      });
+    }
+
+    function squareCrop(image) {
+      const side = Math.min(image.naturalWidth, image.naturalHeight);
+      const canvas = document.createElement("canvas");
+      canvas.width = side;
+      canvas.height = side;
+      const ctx = canvas.getContext("2d");
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(
+        image,
+        (image.naturalWidth - side) / 2,
+        (image.naturalHeight - side) / 2,
+        side,
+        side,
+        0,
+        0,
+        side,
+        side
+      );
+      return loadImage(canvas.toDataURL("image/png"));
+    }
+
+    function apiErrorMessage(status, raw) {
+      let message = "";
+      try {
+        const data = JSON.parse(raw);
+        const err = data && (data.error || data.message);
+        if (typeof err === "string") message = err;
+        else if (err && typeof err.message === "string") message = err.message;
+        else if (err && typeof err.error === "string") message = err.error;
+      } catch (e) {
+        message = "";
+      }
+      if (!message) message = "xAI returned HTTP " + status + ".";
+      return redact(message);
+    }
+
+    function describeFailure(err) {
+      const message = err && err.message ? err.message : "The request failed.";
+      if (
+        message === "Failed to fetch" ||
+        message === "Load failed" ||
+        message === "NetworkError when attempting to fetch resource."
+      ) {
+        return "The browser could not complete the call to https://api.x.ai/v1/images/edits. No variant was created.";
+      }
+      return redact(message);
+    }
+
+    async function imageFromItem(item) {
+      if (item && item.b64_json) {
+        const mime = typeof item.mime_type === "string" && item.mime_type.indexOf("image/") === 0
+          ? item.mime_type
+          : "image/png";
+        return loadImage("data:" + mime + ";base64," + item.b64_json);
+      }
+      if (item && item.url) {
+        let response;
+        try {
+          response = await fetch(item.url, { mode: "cors", referrerPolicy: "no-referrer" });
+        } catch (err) {
+          throw new Error("xAI returned a hosted image URL, and this page could not read it. No stand-in was drawn.");
+        }
+        if (!response.ok) {
+          throw new Error("The image URL from xAI returned HTTP " + response.status + ". No stand-in was drawn.");
+        }
+        return loadImage(await blobToDataUrl(await response.blob()));
+      }
+      throw new Error("xAI returned an image record without pixels. No stand-in was drawn.");
+    }
+
+    function showVariants(loaded) {
+      state.variants = loaded;
+      state.selectedVariant = 0;
+      const list = document.getElementById("variant-list");
+      list.replaceChildren();
+      loaded.forEach(function (item, index) {
+        const li = document.createElement("li");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "variant-pick";
+        const img = document.createElement("img");
+        img.alt = "Variant " + (index + 1) + " from " + IMAGINE_MODEL;
+        img.src = item.image.src;
+        const span = document.createElement("span");
+        span.textContent = "Variant " + (index + 1);
+        button.appendChild(img);
+        button.appendChild(span);
+        button.addEventListener("click", function () {
+          state.selectedVariant = index;
+          render();
+        });
+        li.appendChild(button);
+        list.appendChild(li);
+      });
+      document.getElementById("variant-results").hidden = false;
+      render();
+    }
+
+    async function generateVariants() {
+      const key = currentKey();
+      if (!key || state.generating) return;
+      if (!state.image) {
+        setVariantError("Add a sketch first. The local fit works without a key.");
+        return;
+      }
+      const token = ++state.requestToken;
+      state.generating = true;
+      syncKeyUi();
+      setVariantError("");
+      setVariantStatus("Calling " + IMAGINE_ENDPOINT + " (" + IMAGINE_MODEL + ") for " + VARIANT_COUNT + " variants. The key goes only to api.x.ai.");
+      try {
+        const options = settings();
+        const dataUrl = await blobToDataUrl(await localAtlasBlob(options));
+        if (token !== state.requestToken) return;
+        const response = await fetch(IMAGINE_ENDPOINT, {
+          method: "POST",
+          referrerPolicy: "no-referrer",
+          headers: {
+            "Authorization": "Bearer " + key,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            model: IMAGINE_MODEL,
+            prompt: buildPrompt(options, styleNote(key)),
+            n: VARIANT_COUNT,
+            aspect_ratio: "1:1",
+            resolution: "1k",
+            response_format: "b64_json",
+            image: { url: dataUrl, type: "image_url" }
+          })
+        });
+        const raw = await response.text();
+        if (token !== state.requestToken) return;
+        if (!response.ok) throw new Error(apiErrorMessage(response.status, raw));
+        let payload;
+        try {
+          payload = JSON.parse(raw);
+        } catch (err) {
+          throw new Error("xAI returned a response this page could not read. No variant was created.");
+        }
+        const records = payload && Array.isArray(payload.data) ? payload.data : [];
+        if (!records.length) throw new Error("xAI returned no images. No stand-in was created.");
+        const loaded = [];
+        let croppedAny = false;
+        for (let i = 0; i < records.length; i += 1) {
+          const image = await imageFromItem(records[i]);
+          if (token !== state.requestToken) return;
+          if (image.naturalWidth !== image.naturalHeight) {
+            loaded.push({ image: await squareCrop(image), cropped: true });
+            croppedAny = true;
+          } else {
+            loaded.push({ image: image, cropped: false });
+          }
+        }
+        if (token !== state.requestToken) return;
+        state.variantMeta = {
+          cropped: croppedAny,
+          cost: costSentence(payload.usage),
+          count: loaded.length
+        };
+        showVariants(loaded);
+        setVariantStatus("");
+      } catch (err) {
+        if (token !== state.requestToken) return;
+        const message = describeFailure(err);
+        setVariantError(/variant|stand-in/i.test(message) ? message : message + " No variant was created.");
+        setVariantStatus("");
+      } finally {
+        if (token === state.requestToken) {
+          state.generating = false;
+          syncKeyUi();
+        }
+      }
+    }
+
+    function forgetKey() {
+      try { localStorage.removeItem(STORAGE_KEY); } catch (err) { state.storageAvailable = false; }
+      const input = document.getElementById("api-key");
+      input.value = "";
+      input.type = "password";
+      document.getElementById("show-key").checked = false;
+      syncKeyUi();
     }
 
     function takeFile(file) {
@@ -969,6 +1418,9 @@
         state.url = url;
         state.image = image;
         state.name = file.name || "Pasted image";
+        cancelGeneration();
+        clearVariantResults();
+        setVariantError("");
         const preview = document.getElementById("original");
         preview.src = url;
         preview.alt = "Uploaded sketch, " + state.name;
@@ -1002,11 +1454,14 @@
       document.getElementById("clear").disabled = true;
       document.getElementById("file").value = "";
       setError("");
+      cancelGeneration();
+      clearVariantResults();
+      setVariantError("");
       render();
     }
 
     function download() {
-      if (!state.image) return;
+      if (!state.image && !selectedVariant()) return;
       const size = settings().size;
       atlas.toBlob(function (blob) {
         if (!blob) return;
@@ -1030,6 +1485,38 @@
     });
     document.getElementById("download").addEventListener("click", download);
     document.getElementById("clear").addEventListener("click", clearImage);
+    document.getElementById("api-key").addEventListener("input", function () {
+      persistKey(this.value.trim());
+      syncKeyUi();
+    });
+    document.getElementById("api-key").addEventListener("blur", function () {
+      this.value = this.value.trim();
+      persistKey(this.value);
+      syncKeyUi();
+    });
+    document.getElementById("show-key").addEventListener("change", function () {
+      document.getElementById("api-key").type = this.checked ? "text" : "password";
+    });
+    document.getElementById("forget-key").addEventListener("click", forgetKey);
+    document.getElementById("generate").addEventListener("click", function () {
+      generateVariants();
+    });
+    document.getElementById("use-local").addEventListener("click", function () {
+      state.selectedVariant = -1;
+      render();
+    });
+    document.getElementById("variants").addEventListener("keydown", function (event) {
+      if (event.key !== "Enter" || event.target === document.getElementById("forget-key")) return;
+      if (event.target && event.target.id === "show-key") return;
+      event.preventDefault();
+      if (!document.getElementById("generate").disabled) generateVariants();
+    });
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY) || "";
+      if (saved) document.getElementById("api-key").value = saved;
+    } catch (err) {
+      state.storageAvailable = false;
+    }
 
     let dragDepth = 0;
     window.addEventListener("dragenter", function (event) {
@@ -1074,6 +1561,7 @@
       takeFile(file);
     });
 
+    syncKeyUi();
     render();
   </script>
 </body>
